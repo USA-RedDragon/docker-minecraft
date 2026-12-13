@@ -123,7 +123,7 @@ target "forge" {
   name = "forge-${target_suffix(split("-", v.forge)[0])}"
   matrix = {
     v = [
-      { forge = "26.2-65.1.5", java = JAVA_25_IMAGE, latest = true },
+      { forge = "26.2-65.1.8", java = JAVA_25_IMAGE, latest = true },
       { forge = "26.1.2-64.1.5", java = JAVA_25_IMAGE },
       { forge = "1.21.11-61.2.4" },
       { forge = "1.21.10-60.1.18" },
