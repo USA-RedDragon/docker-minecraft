@@ -133,13 +133,14 @@ target "forge" {
       { forge = "1.21.3-53.1.16" },
       { forge = "1.21.1-52.1.22" },
       { forge = "1.20.6-50.2.17" },
-      { forge = "1.20.1-47.4.32", java = JAVA_17_IMAGE },
+      { forge = "1.20.1-47.4.32", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
     ]
   }
   target = "forge"
   args = {
-    JAVA_IMAGE    = try(v.java, null)
-    FORGE_VERSION = v.forge
+    JAVA_IMAGE          = try(v.java, null)
+    FORGE_VERSION       = v.forge
+    FORGE_NETTY_VERSION = try(v.netty, null)
   }
   tags = concat(
     ["${REGISTRY}/forge:${split("-", v.forge)[0]}", "${REGISTRY}/forge:${v.forge}"],

@@ -4,7 +4,8 @@ ARG JAVA_IMAGE=amazoncorretto:21.0.13-alpine@sha256:600e99e39da14b6a909027a92413
 
 FROM ${JAVA_IMAGE} AS base
 
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache zlib \
+  && apk add --no-cache \
   curl \
   nano \
   bash
@@ -94,6 +95,7 @@ __DOCKER_EOF__
 FROM base AS forge
 
 ARG FORGE_VERSION
+ARG FORGE_NETTY_VERSION
 ENV FORGE_VERSION=${FORGE_VERSION}
 
 ENV MC_VARIANT=forge
@@ -117,6 +119,28 @@ sed -i \
   -e 's#libraries/#/forge/libraries/#g' \
   -e 's#^-DlibraryDirectory=libraries$#-DlibraryDirectory=/forge/libraries#' \
   "${ARGS_FILE}"
+
+# Keep Minecraft's Netty modules and native classifiers on the same patched release.
+if [ -n "${FORGE_NETTY_VERSION}" ]; then
+  NETTY_DIR=/forge/libraries/io/netty
+  NETTY_OLD=4.1.82.Final
+  test -f "${NETTY_DIR}/netty-handler/${NETTY_OLD}/netty-handler-${NETTY_OLD}.jar"
+  shopt -s nullglob
+  for JAR in "${NETTY_DIR}"/netty-*/"${NETTY_OLD}"/*.jar; do
+    MODULE_DIR=${JAR%/*/*}
+    MODULE=${MODULE_DIR##*/}
+    OLD_NAME=${JAR##*/}
+    NAME="${MODULE}-${FORGE_NETTY_VERSION}${OLD_NAME#"${MODULE}-${NETTY_OLD}"}"
+    URL="https://repo1.maven.org/maven2/io/netty/${MODULE}/${FORGE_NETTY_VERSION}/${NAME}"
+    DIR="${MODULE_DIR}/${FORGE_NETTY_VERSION}"
+    mkdir -p "${DIR}"
+    curl -fSsL --retry 5 --retry-all-errors "${URL}" -o "${DIR}/${NAME}"
+    SHA256=$(curl -fSsL --retry 5 --retry-all-errors "${URL}.sha256")
+    echo "${SHA256}  ${DIR}/${NAME}" | sha256sum -c
+    sed -i "s#${JAR}#${DIR}/${NAME}#g" "${ARGS_FILE}"
+    rm -f "${JAR}"
+  done
+fi
 
 SHIM="/forge/forge-${FORGE_VERSION}-shim.jar"
 if [ -f "${SHIM}" ]; then
