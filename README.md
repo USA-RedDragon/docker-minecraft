@@ -50,6 +50,12 @@ The Forge and NeoForge images patch the server's `RconClient` at build time (see
 - Forge 1.20.6 and later sends no response packet for a command with no output, such as `say` or `tellraw`. Most RCON clients then hang or time out. The patched server sends an empty response.
 - Forge and NeoForge split long responses every 4096 bytes, which can cut a multi-byte UTF-8 character in half. The patched server splits on character boundaries and keeps packets within 4096 bytes.
 
+## Forge modpack smoke test
+
+CI boots both Forge 1.20.1 images with the same JAR snapshot used by the production server. It uses a fresh world and generated settings, with no network access from the test container. The JARs are not committed, cached by Actions, or published with the images. The test is skipped on fork pull requests; the normal smoke test still runs.
+
+To refresh the snapshot, archive only the production `mods/` directory’s JARs at the root of a gzip tarball. Upload it to the private `minecraft-modpack` bucket as `forge-1.20.1/mods.tar.gz`, and update `.github/scripts/modpack.sha256` to match. CI uses the repository’s read-only `MINECRAFT_MODPACK_ACCESS_KEY_ID` and `MINECRAFT_MODPACK_SECRET_ACCESS_KEY` secrets. To test an already-built image locally, run `.github/scripts/modpack-smoke-test.sh IMAGE /path/to/mods`.
+
 ## Versions
 
 <!-- versions:start -->
@@ -101,7 +107,7 @@ The Forge and NeoForge images patch the server's `RconClient` at build time (see
 | 1.21.1 | 52.1.22 | 21 | `1.21.1`, `1.21.1-52.1.22` |
 | 1.20.6 | 50.2.17 | 21 | `1.20.6`, `1.20.6-50.2.17` |
 | 1.20.1 | 47.4.23 | 17 | `1.20.1-47.4.23-patched` |
-| 1.20.1 | 47.4.32 | 17 | `1.20.1`, `1.20.1-47.4.32` |
+| 1.20.1 | 47.4.23 | 17 | `1.20.1`, `1.20.1-47.4.23` |
 
 ### NeoForge
 

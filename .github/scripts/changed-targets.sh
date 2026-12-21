@@ -32,5 +32,11 @@ if git cat-file -e "${base}:docker-bake.hcl" 2>/dev/null; then
   base_targets=$(git show "${base}:docker-bake.hcl" | bake_targets -f -)
 fi
 
-jq -cn --argjson head "${head}" --argjson base "${base_targets}" \
-  '[$head | to_entries[] | select(.value != $base[.key]) | .key]'
+modpack_changed=false
+if ! git diff --quiet "${base}" -- .github/scripts/modpack-smoke-test.sh .github/scripts/modpack.sha256; then
+  modpack_changed=true
+fi
+
+jq -cn --argjson head "${head}" --argjson base "${base_targets}" --argjson modpack_changed "${modpack_changed}" \
+  '[$head | to_entries[] | select(.value != $base[.key] or
+    ($modpack_changed and (.key == "forge-1_20_1" or .key == "forge-1_20_1-compat"))) | .key]'

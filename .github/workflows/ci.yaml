@@ -74,6 +74,30 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: .github/scripts/smoke-test.sh "$(docker buildx bake --progress=quiet --print "${TARGET}" | jq -r '.target[].tags[0]')"
+      - name: Smoke test with the production Forge modpack
+        if: (matrix.target == 'forge-1_20_1' || matrix.target == 'forge-1_20_1-compat') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          TARGET: ${{ matrix.target }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MINECRAFT_MODPACK_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MINECRAFT_MODPACK_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: |
+          set -euo pipefail
+          : "${AWS_ACCESS_KEY_ID:?Missing modpack access key}" "${AWS_SECRET_ACCESS_KEY:?Missing modpack secret key}"
+          fixture=$(mktemp -d "${RUNNER_TEMP}/forge-modpack.XXXXXX")
+          trap 'rm -rf -- "${fixture}"' EXIT
+          mkdir "${fixture}/mods"
+          aws --endpoint-url https://s3.mcswain.dev s3api get-object \
+            --bucket minecraft-modpack --key forge-1.20.1/mods.tar.gz "${fixture}/mods.tar.gz" >/dev/null
+          unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          if ! printf '%s  %s\n' "$(< .github/scripts/modpack.sha256)" "${fixture}/mods.tar.gz" | sha256sum --check --status; then
+            echo '::error::Private modpack archive does not match .github/scripts/modpack.sha256'
+            exit 1
+          fi
+          tar -xzf "${fixture}/mods.tar.gz" --no-same-owner -C "${fixture}/mods"
+          image=$(docker buildx bake --progress=quiet --print "${TARGET}" | jq -r '.target[].tags[0]')
+          .github/scripts/modpack-smoke-test.sh "${image}" "${fixture}/mods"
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
