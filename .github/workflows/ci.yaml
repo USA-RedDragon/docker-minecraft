@@ -56,12 +56,59 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Resolve Forge build cache key
+        if: startsWith(matrix.target, 'forge-') || startsWith(matrix.target, 'neoforge-')
+        id: forge-cache-key
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version=$(docker buildx bake --progress=quiet --print "${TARGET}" \
+            | jq -er --arg target "${TARGET}" '.target[$target].args | .FORGE_VERSION // .NEOFORGE_VERSION')
+          echo "prefix=forge-buildkit-v1-${RUNNER_OS}-${RUNNER_ARCH}-${TARGET}-${version}-" >> "${GITHUB_OUTPUT}"
+      - name: Restore Forge build cache
+        if: steps.forge-cache-key.outputs.prefix != ''
+        id: forge-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/forge-buildkit
+          key: ${{ steps.forge-cache-key.outputs.prefix }}${{ hashFiles('Dockerfile', 'docker-bake.hcl', '.dockerignore', 'rootfs/**', 'rcon-fix/**') }}
+          restore-keys: ${{ steps.forge-cache-key.outputs.prefix }}
+      - name: Configure Forge build cache
+        if: steps.forge-cache-key.outputs.prefix != ''
+        id: forge-cache-settings
+        env:
+          TARGET: ${{ matrix.target }}
+          CACHE_HIT: ${{ steps.forge-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          cache_dir="${RUNNER_TEMP}/forge-buildkit"
+          {
+            echo 'set<<EOF'
+            if [ -s "${cache_dir}/index.json" ]; then
+              # Export to a fresh directory so obsolete blobs are not saved again.
+              mv "${cache_dir}" "${cache_dir}-restore"
+              echo "${TARGET}.cache-from=type=local,src=${cache_dir}-restore"
+            fi
+            if [ "${CACHE_HIT}" != true ]; then
+              # mode=max retains intermediate stages (installers and ASM downloads).
+              echo "${TARGET}.cache-to=type=local,dest=${cache_dir},mode=max"
+            fi
+            echo 'EOF'
+          } >> "${GITHUB_OUTPUT}"
       - name: Build
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           targets: ${{ matrix.target }}
           load: true
+          set: ${{ steps.forge-cache-settings.outputs.set }}
+      - name: Save Forge build cache
+        if: steps.forge-cache-key.outputs.prefix != '' && steps.forge-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/forge-buildkit
+          key: ${{ steps.forge-cache.outputs.cache-primary-key }}
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

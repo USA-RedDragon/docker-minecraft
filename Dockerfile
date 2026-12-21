@@ -28,23 +28,56 @@ ENV MEMORY_OPTS="-Xms128M -Xmx1G"
 
 ENTRYPOINT [ "/entrypoint" ]
 
+FROM scratch AS download-tools
+
+COPY <<'__DOWNLOAD_EOF__' /download.sh
+download() {
+  # curl backs off on transient errors (including 429) and honors Retry-After.
+  curl -fSsL --connect-timeout 10 --max-time 120 --retry 7 --retry-max-time 180 "$@"
+}
+
+verified_jar() {
+  local url=$1 jar=$2 sha256
+  download "${url}" -o "${jar}"
+  sha256=$(download "${url}.sha256")
+  printf '%s  %s\n' "${sha256}" "${jar}" | sha256sum -c
+}
+
+install_server() {
+  local installer=$1 dir=$2 attempt delay status
+  for ((attempt=1, delay=5; ; attempt++, delay*=2)); do
+    if java -jar "${installer}" --installServer "${dir}"; then
+      return 0
+    else
+      status=$?
+    fi
+    if (( attempt == 4 )); then
+      return "${status}"
+    fi
+    # Reuse dependencies the installer already downloaded; stagger matrix retries.
+    printf 'Installer failed (exit %s), retrying (attempt %s/4)\n' "${status}" "$((attempt + 1))" >&2
+    sleep "$((delay + RANDOM % 5))"
+  done
+}
+__DOWNLOAD_EOF__
+
 FROM base AS rcon-fix
 
 ARG ASM_VERSION=9.11.1
 
 WORKDIR /rcon-fix
 
-COPY rcon-fix/ /rcon-fix/src/
-
-RUN <<__DOCKER_EOF__
+RUN --mount=type=bind,from=download-tools,source=/download.sh,target=/download.sh <<__DOCKER_EOF__
 set -euxo pipefail
+source /download.sh
 for ARTIFACT in asm asm-tree; do
-  URL="https://repo1.maven.org/maven2/org/ow2/asm/${ARTIFACT}/${ASM_VERSION}/${ARTIFACT}-${ASM_VERSION}.jar"
-  curl -fSsL --retry 5 --retry-all-errors "${URL}" -o "${ARTIFACT}.jar"
-  echo "$(curl -fSsL --retry 5 --retry-all-errors "${URL}.sha256")  ${ARTIFACT}.jar" | sha256sum -c
+  URL="https://repo.maven.apache.org/maven2/org/ow2/asm/${ARTIFACT}/${ASM_VERSION}/${ARTIFACT}-${ASM_VERSION}.jar"
+  verified_jar "${URL}" "${ARTIFACT}.jar"
 done
-javac --release 17 -g:none -cp asm.jar:asm-tree.jar -d classes $(find src -name '*.java')
 __DOCKER_EOF__
+
+COPY rcon-fix/ /rcon-fix/src/
+RUN javac --release 17 -g:none -cp asm.jar:asm-tree.jar -d classes $(find src -name '*.java')
 
 FROM base AS paper
 
@@ -92,6 +125,22 @@ JAR="/fabric-${MC_VERSION}-${FABRIC_VERSION}-${INSTALLER_VERSION}.jar"
 curl -fSsL --retry 5 --retry-all-errors "https://meta.fabricmc.net/v2/versions/loader/${MC_VERSION}/${FABRIC_VERSION}/${INSTALLER_VERSION}/server/jar" -o "${JAR}"
 __DOCKER_EOF__
 
+FROM base AS forge-install
+
+ARG FORGE_VERSION
+
+RUN --mount=type=bind,from=download-tools,source=/download.sh,target=/download.sh <<__DOCKER_EOF__
+set -euxo pipefail
+source /download.sh
+INSTALLER="forge-${FORGE_VERSION}-installer.jar"
+BASE_URL="https://maven.minecraftforge.net/net/minecraftforge/forge/${FORGE_VERSION}"
+
+verified_jar "${BASE_URL}/${INSTALLER}" "${INSTALLER}"
+install_server "${INSTALLER}" /forge
+rm -f "${INSTALLER}" "${INSTALLER}.log" /forge/run.bat
+rm -rf /tmp/*
+__DOCKER_EOF__
+
 FROM base AS forge
 
 ARG FORGE_VERSION
@@ -100,17 +149,12 @@ ENV FORGE_VERSION=${FORGE_VERSION}
 
 ENV MC_VARIANT=forge
 
-RUN --mount=type=bind,from=rcon-fix,source=/rcon-fix,target=/rcon-fix <<__DOCKER_EOF__
+RUN --mount=type=bind,from=forge-install,source=/forge,target=/installed \
+    --mount=type=bind,from=rcon-fix,source=/rcon-fix,target=/rcon-fix \
+    --mount=type=bind,from=download-tools,source=/download.sh,target=/download.sh <<__DOCKER_EOF__
 set -euxo pipefail
-INSTALLER="forge-${FORGE_VERSION}-installer.jar"
-BASE_URL="https://maven.minecraftforge.net/net/minecraftforge/forge/${FORGE_VERSION}"
-
-curl -fSsL --retry 5 --retry-all-errors "${BASE_URL}/${INSTALLER}" -o "${INSTALLER}"
-SHA256=$(curl -fSsL --retry 5 --retry-all-errors "${BASE_URL}/${INSTALLER}.sha256")
-echo "${SHA256}  ${INSTALLER}" | sha256sum -c
-
-java -jar "${INSTALLER}" --installServer /forge
-rm -f "${INSTALLER}" "${INSTALLER}.log" /forge/run.bat
+source /download.sh
+cp -a /installed /forge
 
 # The generated argument file references libraries relative to the install
 # directory. Make them absolute so the server can run from /minecraft.
@@ -131,12 +175,10 @@ if [ -n "${FORGE_NETTY_VERSION:-}" ]; then
     MODULE=${MODULE_DIR##*/}
     OLD_NAME=${JAR##*/}
     NAME="${MODULE}-${FORGE_NETTY_VERSION}${OLD_NAME#"${MODULE}-${NETTY_OLD}"}"
-    URL="https://repo1.maven.org/maven2/io/netty/${MODULE}/${FORGE_NETTY_VERSION}/${NAME}"
+    URL="https://repo.maven.apache.org/maven2/io/netty/${MODULE}/${FORGE_NETTY_VERSION}/${NAME}"
     DIR="${MODULE_DIR}/${FORGE_NETTY_VERSION}"
     mkdir -p "${DIR}"
-    curl -fSsL --retry 5 --retry-all-errors "${URL}" -o "${DIR}/${NAME}"
-    SHA256=$(curl -fSsL --retry 5 --retry-all-errors "${URL}.sha256")
-    echo "${SHA256}  ${DIR}/${NAME}" | sha256sum -c
+    verified_jar "${URL}" "${DIR}/${NAME}"
     sed -i "s#${JAR}#${DIR}/${NAME}#g" "${ARGS_FILE}"
     rm -f "${JAR}"
   done
@@ -153,12 +195,28 @@ fi
 MC_VERSION="${FORGE_VERSION%%-*}"
 SERVER_LIBS="/forge/libraries/net/minecraft/server"
 shopt -s nullglob
-rm -rf /tmp/* \
+rm -rf \
   "${SERVER_LIBS}/${MC_VERSION}/server-${MC_VERSION}.jar" \
   "${SERVER_LIBS}"/*/server-*-{bundled,unpacked,slim}.jar \
   "${SERVER_LIBS}"/*/server-*-mappings.*
 
 java -cp /rcon-fix/classes:/rcon-fix/asm.jar:/rcon-fix/asm-tree.jar rconfix.RconFix $(find /forge -name '*.jar')
+__DOCKER_EOF__
+
+FROM base AS neoforge-install
+
+ARG NEOFORGE_VERSION
+
+RUN --mount=type=bind,from=download-tools,source=/download.sh,target=/download.sh <<__DOCKER_EOF__
+set -euxo pipefail
+source /download.sh
+INSTALLER="neoforge-${NEOFORGE_VERSION}-installer.jar"
+BASE_URL="https://maven.neoforged.net/releases/net/neoforged/neoforge/${NEOFORGE_VERSION}"
+
+verified_jar "${BASE_URL}/${INSTALLER}" "${INSTALLER}"
+install_server "${INSTALLER}" /neoforge
+rm -f "${INSTALLER}" "${INSTALLER}.log" /neoforge/run.bat
+rm -rf /tmp/*
 __DOCKER_EOF__
 
 FROM base AS neoforge
@@ -168,17 +226,10 @@ ENV NEOFORGE_VERSION=${NEOFORGE_VERSION}
 
 ENV MC_VARIANT=neoforge
 
-RUN --mount=type=bind,from=rcon-fix,source=/rcon-fix,target=/rcon-fix <<__DOCKER_EOF__
+RUN --mount=type=bind,from=neoforge-install,source=/neoforge,target=/installed \
+    --mount=type=bind,from=rcon-fix,source=/rcon-fix,target=/rcon-fix <<__DOCKER_EOF__
 set -euxo pipefail
-INSTALLER="neoforge-${NEOFORGE_VERSION}-installer.jar"
-BASE_URL="https://maven.neoforged.net/releases/net/neoforged/neoforge/${NEOFORGE_VERSION}"
-
-curl -fSsL --retry 5 --retry-all-errors "${BASE_URL}/${INSTALLER}" -o "${INSTALLER}"
-SHA256=$(curl -fSsL --retry 5 --retry-all-errors "${BASE_URL}/${INSTALLER}.sha256")
-echo "${SHA256}  ${INSTALLER}" | sha256sum -c
-
-java -jar "${INSTALLER}" --installServer /neoforge
-rm -f "${INSTALLER}" "${INSTALLER}.log" /neoforge/run.bat
+cp -a /installed /neoforge
 
 ARGS_FILE="/neoforge/libraries/net/neoforged/neoforge/${NEOFORGE_VERSION}/unix_args.txt"
 sed -i \
@@ -188,7 +239,7 @@ sed -i \
 
 SERVER_LIBS="/neoforge/libraries/net/minecraft/server"
 shopt -s nullglob extglob
-rm -rf /tmp/* \
+rm -rf \
   "${SERVER_LIBS}"/*/server-+([0-9.]).jar \
   "${SERVER_LIBS}"/*/server-*-{bundled,unpacked,slim}.jar \
   "${SERVER_LIBS}"/*/server-*-mappings.*
