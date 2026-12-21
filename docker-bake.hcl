@@ -134,7 +134,7 @@ target "forge" {
       { forge = "1.21.1-52.1.22" },
       { forge = "1.20.6-50.2.17" },
       # Forge 47.4.32 breaks registry mixins in the production modpack.
-      { forge = "1.20.1-47.4.23", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
+      { forge = "1.20.1-47.4.32", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
       # Keep the production-pinned tag while it is still in use.
       { forge = "1.20.1-47.4.23", java = JAVA_17_IMAGE, netty = "4.1.137.Final", compat = true },
     ]
