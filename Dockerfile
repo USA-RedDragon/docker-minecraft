@@ -121,7 +121,7 @@ sed -i \
   "${ARGS_FILE}"
 
 # Keep Minecraft's Netty modules and native classifiers on the same patched release.
-if [ -n "${FORGE_NETTY_VERSION}" ]; then
+if [ -n "${FORGE_NETTY_VERSION:-}" ]; then
   NETTY_DIR=/forge/libraries/io/netty
   NETTY_OLD=4.1.82.Final
   test -f "${NETTY_DIR}/netty-handler/${NETTY_OLD}/netty-handler-${NETTY_OLD}.jar"
