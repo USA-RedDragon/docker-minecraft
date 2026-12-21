@@ -33,14 +33,32 @@ FROM scratch AS download-tools
 COPY <<'__DOWNLOAD_EOF__' /download.sh
 download() {
   # curl backs off on transient errors (including 429) and honors Retry-After.
-  curl -fSsL --connect-timeout 10 --max-time 120 --retry 7 --retry-max-time 180 "$@"
+  curl -fSsL --connect-timeout 10 --max-time 120 \
+    --retry "${DOWNLOAD_RETRIES:-7}" --retry-max-time "${DOWNLOAD_RETRY_MAX_TIME:-180}" "$@"
 }
 
 verified_jar() {
   local url=$1 jar=$2 sha256
-  download "${url}" -o "${jar}"
-  sha256=$(download "${url}.sha256")
+  download "${url}" -o "${jar}" || return
+  sha256=$(download "${url}.sha256") || return
   printf '%s  %s\n' "${sha256}" "${jar}" | sha256sum -c
+}
+
+maven_jar() {
+  local path=$1 jar=$2 origin
+  shift 2
+  if (( $# == 0 )); then
+    set -- https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+  fi
+
+  for origin in "$@"; do
+    if DOWNLOAD_RETRIES=2 DOWNLOAD_RETRY_MAX_TIME=20 verified_jar "${origin}/${path}" "${jar}"; then
+      return 0
+    fi
+    rm -f -- "${jar}"
+    printf 'Maven Central download or verification failed at %s for %s\n' "${origin}" "${path}" >&2
+  done
+  return 1
 }
 
 install_server() {
@@ -71,8 +89,7 @@ RUN --mount=type=bind,from=download-tools,source=/download.sh,target=/download.s
 set -euxo pipefail
 source /download.sh
 for ARTIFACT in asm asm-tree; do
-  URL="https://repo.maven.apache.org/maven2/org/ow2/asm/${ARTIFACT}/${ASM_VERSION}/${ARTIFACT}-${ASM_VERSION}.jar"
-  verified_jar "${URL}" "${ARTIFACT}.jar"
+  maven_jar "org/ow2/asm/${ARTIFACT}/${ASM_VERSION}/${ARTIFACT}-${ASM_VERSION}.jar" "${ARTIFACT}.jar"
 done
 __DOCKER_EOF__
 
@@ -175,10 +192,9 @@ if [ -n "${FORGE_NETTY_VERSION:-}" ]; then
     MODULE=${MODULE_DIR##*/}
     OLD_NAME=${JAR##*/}
     NAME="${MODULE}-${FORGE_NETTY_VERSION}${OLD_NAME#"${MODULE}-${NETTY_OLD}"}"
-    URL="https://repo.maven.apache.org/maven2/io/netty/${MODULE}/${FORGE_NETTY_VERSION}/${NAME}"
     DIR="${MODULE_DIR}/${FORGE_NETTY_VERSION}"
     mkdir -p "${DIR}"
-    verified_jar "${URL}" "${DIR}/${NAME}"
+    maven_jar "io/netty/${MODULE}/${FORGE_NETTY_VERSION}/${NAME}" "${DIR}/${NAME}"
     sed -i "s#${JAR}#${DIR}/${NAME}#g" "${ARGS_FILE}"
     rm -f "${JAR}"
   done
