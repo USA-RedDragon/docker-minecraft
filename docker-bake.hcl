@@ -120,7 +120,7 @@ target "fabric" {
 target "forge" {
   inherits = ["_common"]
   # Forge versions are prefixed with the Minecraft version, e.g. "1.20.1-47.4.23"
-  name = "forge-${target_suffix(split("-", v.forge)[0])}"
+  name = "forge-${target_suffix(split("-", v.forge)[0])}${try(v.compat, false) ? "-compat" : ""}"
   matrix = {
     v = [
       { forge = "26.2-65.1.10", java = JAVA_25_IMAGE, latest = true },
@@ -134,6 +134,8 @@ target "forge" {
       { forge = "1.21.1-52.1.22" },
       { forge = "1.20.6-50.2.17" },
       { forge = "1.20.1-47.4.32", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
+      # Preserve compatibility with mods that depend on the older Forge registry hooks.
+      { forge = "1.20.1-47.4.23", java = JAVA_17_IMAGE, netty = "4.1.137.Final", compat = true },
     ]
   }
   target = "forge"
@@ -143,7 +145,7 @@ target "forge" {
     FORGE_NETTY_VERSION = try(v.netty, null)
   }
   tags = concat(
-    ["${REGISTRY}/forge:${split("-", v.forge)[0]}", "${REGISTRY}/forge:${v.forge}"],
+    try(v.compat, false) ? ["${REGISTRY}/forge:${v.forge}-patched"] : ["${REGISTRY}/forge:${split("-", v.forge)[0]}", "${REGISTRY}/forge:${v.forge}"],
     try(v.latest, false) ? ["${REGISTRY}/forge:latest"] : [],
   )
 }

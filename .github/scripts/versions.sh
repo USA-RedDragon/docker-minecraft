@@ -22,7 +22,7 @@ docker buildx bake --progress=quiet --print | jq -r --arg default_java "${defaul
   [.target[] | {
       variant: .target,
       image: (.tags[0] | sub(":[^:]*$"; "")),
-      mc: (.tags[0] | sub("^.*:"; "")),
+      mc: (if .args.FORGE_VERSION then (.args.FORGE_VERSION | split("-")[0]) else (.tags[0] | sub("^.*:"; "")) end),
       loader: loader(.args),
       java: ((.args.JAVA_IMAGE // "") | capture("amazoncorretto:(?<v>[0-9]+)\\.").v // $default_java),
       tags: (.tags | map(sub("^.*:"; "")))
