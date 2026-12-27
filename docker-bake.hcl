@@ -120,7 +120,7 @@ target "fabric" {
 target "forge" {
   inherits = ["_common"]
   # Forge versions are prefixed with the Minecraft version, e.g. "1.20.1-47.4.23"
-  name = "forge-${target_suffix(split("-", v.forge)[0])}${try(v.compat, false) ? "-compat" : ""}"
+  name = "forge-${target_suffix(split("-", v.forge)[0])}"
   matrix = {
     v = [
       { forge = "26.2-65.1.10", java = JAVA_25_IMAGE, latest = true },
@@ -135,8 +135,6 @@ target "forge" {
       { forge = "1.20.6-50.2.17" },
       # Forge 47.4.32 breaks registry mixins in the production modpack.
       { forge = "1.20.1-47.4.23", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
-      # Keep the production-pinned tag while it is still in use.
-      { forge = "1.20.1-47.4.23", java = JAVA_17_IMAGE, netty = "4.1.137.Final", compat = true },
     ]
   }
   target = "forge"
@@ -146,7 +144,7 @@ target "forge" {
     FORGE_NETTY_VERSION = try(v.netty, null)
   }
   tags = concat(
-    try(v.compat, false) ? ["${REGISTRY}/forge:${v.forge}-patched"] : ["${REGISTRY}/forge:${split("-", v.forge)[0]}", "${REGISTRY}/forge:${v.forge}"],
+    ["${REGISTRY}/forge:${split("-", v.forge)[0]}", "${REGISTRY}/forge:${v.forge}"],
     try(v.latest, false) ? ["${REGISTRY}/forge:latest"] : [],
   )
 }

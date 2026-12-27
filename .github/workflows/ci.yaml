@@ -122,7 +122,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: .github/scripts/smoke-test.sh "$(docker buildx bake --progress=quiet --print "${TARGET}" | jq -r '.target[].tags[0]')"
       - name: Smoke test with the production Forge modpack
-        if: (matrix.target == 'forge-1_20_1' || matrix.target == 'forge-1_20_1-compat') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: matrix.target == 'forge-1_20_1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           TARGET: ${{ matrix.target }}
           AWS_ACCESS_KEY_ID: ${{ secrets.MINECRAFT_MODPACK_ACCESS_KEY_ID }}

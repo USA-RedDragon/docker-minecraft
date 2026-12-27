@@ -39,4 +39,4 @@ fi
 
 jq -cn --argjson head "${head}" --argjson base "${base_targets}" --argjson modpack_changed "${modpack_changed}" \
   '[$head | to_entries[] | select(.value != $base[.key] or
-    ($modpack_changed and (.key == "forge-1_20_1" or .key == "forge-1_20_1-compat"))) | .key]'
+    ($modpack_changed and (.key == "forge-1_20_1"))) | .key]'
