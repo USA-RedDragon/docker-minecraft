@@ -12,7 +12,7 @@ RUN apk upgrade --no-cache zlib \
 
 SHELL [ "bash", "-c" ]
 
-COPY --from=ghcr.io/srs-hosting/rcon:v0.0.5@sha256:effa0b6f89db5f4edd7904677fb1671a88d48a4c62a92f331edbd5a850e34cee /rcon /usr/bin/rcon
+COPY --from=ghcr.io/srs-hosting/rcon:v0.0.6@sha256:b199960f7605d803974eca0c8e3eec2b0fef061a2b97a168f8f3052b99f9a4d4 /rcon /usr/bin/rcon
 COPY --chown=root:root rootfs/ /
 
 RUN addgroup -g 1000 minecraft \
