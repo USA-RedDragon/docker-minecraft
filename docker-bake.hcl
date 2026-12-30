@@ -123,18 +123,18 @@ target "forge" {
   name = "forge-${target_suffix(split("-", v.forge)[0])}"
   matrix = {
     v = [
-      { forge = "26.2-65.1.10", java = JAVA_25_IMAGE, latest = true },
-      { forge = "26.1.2-64.1.8", java = JAVA_25_IMAGE },
-      { forge = "1.21.11-61.2.6" },
+      { forge = "26.2-65.1.11", java = JAVA_25_IMAGE, latest = true },
+      { forge = "26.1.2-64.1.9", java = JAVA_25_IMAGE },
+      { forge = "1.21.11-61.2.7" },
       { forge = "1.21.10-60.1.18" },
       { forge = "1.21.8-58.1.26" },
       { forge = "1.21.5-55.1.18" },
       { forge = "1.21.4-54.1.22" },
       { forge = "1.21.3-53.1.16" },
-      { forge = "1.21.1-52.1.22" },
+      { forge = "1.21.1-52.1.24" },
       { forge = "1.20.6-50.2.17" },
       # Forge 47.4.32 breaks registry mixins in the production modpack.
-      { forge = "1.20.1-47.4.23", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
+      { forge = "1.20.1-47.4.32", java = JAVA_17_IMAGE, netty = "4.1.137.Final" },
     ]
   }
   target = "forge"
